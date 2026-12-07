@@ -87,7 +87,6 @@ Combina **Infraestructura como Código (IaC)** con **Terraform**, contenerizaci�
 ├── docker-compose.yml              # Orquestación de contenedores para producción
 └── README.md
 ```
-
 ---
 
 ## 🔄 Flujos de Integración y Despliegue Continuo (CI/CD)
