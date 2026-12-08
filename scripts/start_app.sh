@@ -1,7 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-export APP_VERSION="latest"
+# Obtener la version exacta de la imagen desde el bundle
+APP_VERSION="$(cat /opt/mi-app/scripts/VERSION 2>/dev/null || echo latest)"
+export APP_VERSION
+
+echo "Version de la aplicacion: $APP_VERSION"
 
 cd /opt/mi-app
 

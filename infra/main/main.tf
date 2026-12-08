@@ -392,7 +392,9 @@ resource "aws_launch_template" "app" {
 
   # user_data parametrizado con la región y codificado en Base64
   user_data = base64encode(templatefile("${path.module}/user_data.sh", {
-    aws_region = var.aws_region
+    aws_region         = var.aws_region
+    cw_agent_ssm_param = local.cw_agent_ssm_param
+    app_log_file_path  = local.app_log_file_path
   }))
 
   tag_specifications {
@@ -424,7 +426,17 @@ resource "aws_autoscaling_group" "app_asg" {
   health_check_grace_period = var.health_check_grace_period
   launch_template {
     id      = aws_launch_template.app.id
-    version = "$Latest"
+    version = aws_launch_template.app.latest_version
+  }
+
+  instance_refresh {
+    strategy = "Rolling"
+
+    preferences {
+      min_healthy_percentage = 100
+      max_healthy_percentage = 110
+      instance_warmup        = 300
+    }
   }
 
   # Propagación de etiquetas a cada instancia creada por el ASG
@@ -444,6 +456,13 @@ resource "aws_autoscaling_group" "app_asg" {
   lifecycle {
     create_before_destroy = true
   }
+
+  depends_on = [
+    aws_ssm_parameter.cloudwatch_agent_config,
+    aws_cloudwatch_log_group.app,
+    aws_iam_role_policy_attachment.ec2_cloudwatch_agent,
+    aws_iam_role_policy_attachment.ec2_read_cw_agent_config,
+  ]
 }
 
 # ==============================================================================
@@ -566,19 +585,32 @@ resource "aws_codedeploy_deployment_group" "main" {
   # Tipo In-Place coordinado con el Target Group para drenar tráfico durante la actualización
   deployment_style {
     deployment_type   = "IN_PLACE"
-    deployment_option = "WITH_TRAFFIC_CONTROL"
+    deployment_option = var.codedeploy_traffic_control ? "WITH_TRAFFIC_CONTROL" : "WITHOUT_TRAFFIC_CONTROL"
   }
 
-  load_balancer_info {
-    target_group_info {
-      name = aws_lb_target_group.app_tg.name
+  dynamic "load_balancer_info" {
+    for_each = var.codedeploy_traffic_control ? [1] : []
+
+    content {
+      target_group_info {
+        name = aws_lb_target_group.app_tg.name
+      }
     }
   }
 
   # Rollback automático en caso de fallo durante el despliegue
   auto_rollback_configuration {
     enabled = true
-    events  = ["DEPLOYMENT_FAILURE"]
+
+    events = [
+      "DEPLOYMENT_FAILURE",
+      "DEPLOYMENT_STOP_ON_ALARM"
+    ]
+  }
+
+  alarm_configuration {
+    enabled = true
+    alarms  = [aws_cloudwatch_metric_alarm.alb_5xx.alarm_name]
   }
 }
 
