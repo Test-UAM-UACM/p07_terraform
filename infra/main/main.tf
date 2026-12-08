@@ -581,3 +581,5 @@ resource "aws_codedeploy_deployment_group" "main" {
     events  = ["DEPLOYMENT_FAILURE"]
   }
 }
+
+# Infraestructura validada mediante el pipeline CI/CD.

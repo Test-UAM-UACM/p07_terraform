@@ -1,6 +1,12 @@
 name: CD - Deploy Infra & App to Production
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/main/**"
+      - "scripts/**"
+      - "app/**"
   workflow_dispatch: # permite disparo manual con control sobre la destrucción
     inputs:
       wait_minutes:
