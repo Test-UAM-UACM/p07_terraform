@@ -460,6 +460,34 @@ data "aws_iam_policy_document" "main_infra_provisioning" {
       ]
     }
   }
+  # Permisos para administrar la configuración de CloudWatch Agent.
+  statement {
+    sid    = "SSMParameterManagement"
+    effect = "Allow"
+
+    actions = [
+      "ssm:PutParameter",
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:DeleteParameter",
+      "ssm:AddTagsToResource",
+      "ssm:RemoveTagsFromResource",
+      "ssm:ListTagsForResource"
+    ]
+
+    resources = [
+      "arn:aws:ssm:*:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/*"
+    ]
+  }
+
+  # DescribeParameters requiere permisos sobre todos los recursos.
+  statement {
+    sid       = "SSMDescribeParameters"
+    effect    = "Allow"
+    actions   = ["ssm:DescribeParameters"]
+    resources = ["*"]
+  }
+
 }
 
 resource "aws_iam_policy" "main_infra_provisioning" {

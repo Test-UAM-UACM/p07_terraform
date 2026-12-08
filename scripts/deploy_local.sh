@@ -72,6 +72,9 @@ cd "$ROOT_DIR"
 IMAGE_TAG=$(git rev-parse --short HEAD)
 
 echo ""
+echo "🏷️ Version de las imagenes: $IMAGE_TAG"
+
+echo ""
 echo "🐳 [1/2] Construyendo imagen del Backend..."
 
 docker build \
@@ -102,11 +105,31 @@ BUNDLE_FILE="/tmp/bundle-${IMAGE_TAG}.zip"
 
 rm -f "$BUNDLE_FILE"
 
-zip -r "$BUNDLE_FILE" \
-  appspec.yml \
-  docker-compose.yml \
-  scripts/ \
-  -x "scripts/deploy_local.sh"
+# Crear directorio temporal para el bundle
+
+STAGE_DIR="$(mktemp -d)"
+
+cp appspec.yml docker-compose.yml "$STAGE_DIR/"
+cp -r scripts "$STAGE_DIR/scripts"
+
+rm -f "$STAGE_DIR/scripts/deploy_local.sh"
+
+# Guardar la version exacta de las imagenes
+
+echo "$IMAGE_TAG" > "$STAGE_DIR/scripts/VERSION"
+
+# Espera opcional para la demostracion del rollback
+
+echo "${VALIDATE_SLEEP_SECONDS:-0}" > "$STAGE_DIR/scripts/VALIDATE_SLEEP"
+
+# Generar el bundle
+
+(
+  cd "$STAGE_DIR"
+  zip -r "$BUNDLE_FILE" appspec.yml docker-compose.yml scripts/
+)
+
+rm -rf "$STAGE_DIR"
 
 echo "☁️ Subiendo bundle a Amazon S3..."
 
