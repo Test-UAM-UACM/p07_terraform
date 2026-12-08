@@ -11,7 +11,7 @@ variable "aws_region" {
 variable "project_name" {
   type        = string
   description = "Nombre base del proyecto para identificar los recursos"
-  default     = "calculadora"
+  default     = "calculadora-tf"
 }
 
 variable "environment" {
@@ -23,7 +23,7 @@ variable "environment" {
 variable "state_bucket_name" {
   type        = string
   description = "Nombre específico para el bucket S3 del estado remoto. Si se deja vacío, se generará uno aleatorio único con prefijo {project_name}-terraform-state-{random}."
-  default     = "infraestructura-calculadora-terraform-state"
+  default     = "infraestructura-calculadora-terraform-state-047719658244"
 }
 
 variable "state_bucket_force_destroy" {
@@ -40,39 +40,38 @@ variable "dynamodb_table_name" {
 
 variable "create_oidc_provider" {
   type        = bool
-  description = "Indica si se debe crear el proveedor OIDC de GitHub en IAM. Si ya existe en la cuenta AWS (arn:aws:iam::<id>:oidc-provider/token.actions.githubusercontent.com), déjalo en false para reutilizarlo."
+  description = "Indica si se debe crear el proveedor OIDC de GitHub en IAM. Si ya existe en la cuenta AWS, déjalo en false para reutilizarlo."
   default     = false
 }
 
 variable "github_repository" {
   type        = string
   description = "Repositorio de GitHub autorizado para asumir el rol OIDC en formato 'organización_o_usuario/nombre_repo'."
-  default     = "DevOPS-Practicas/p07_1_asd_alb_codedeploy_terraform"
+  default     = "Test-UAM-UACM/p07_terraform"
 }
 
 variable "github_branch" {
   type        = string
   description = "Rama permitida en GitHub Actions. Usa '*' para permitir cualquier rama o especifica una rama exacta como 'main'."
-  default     = "*"
+  default     = "main"
 }
 
 variable "github_subject_claims" {
   type        = list(string)
   description = "Lista exacta de claims sub permitidos por la trust policy de GitHub Actions."
+
   default = [
-
-
-    "repo:DevOPS-Practicas@279809259/p07_1_asd_alb_codedeploy_terraform@1360985853:ref:refs/heads/main",
-    "repo:DevOPS-Practicas@279809259/p07_1_asd_alb_codedeploy_terraform@1360985853:ref:refs/heads/release/*",
-    "repo:DevOPS-Practicas@279809259/p07_1_asd_alb_codedeploy_terraform@1360985853:pull_request",
-    "repo:DevOPS-Practicas@279809259/p07_1_asd_alb_codedeploy_terraform@1360985853:merge"
+    "repo:Test-UAM-UACM@358012207/p07_terraform@1487567110:ref:refs/heads/main",
+    "repo:Test-UAM-UACM@358012207/p07_terraform@1487567110:ref:refs/heads/release/*",
+    "repo:Test-UAM-UACM@358012207/p07_terraform@1487567110:pull_request",
+    "repo:Test-UAM-UACM@358012207/p07_terraform@1487567110:merge"
   ]
 }
 
 variable "role_name" {
   type        = string
   description = "Nombre del rol IAM a crear para GitHub Actions OIDC."
-  default     = "GitHubActionsMainDeployRole"
+  default     = "GitHubActionsTerraformDeployRole"
 }
 
 variable "attach_admin_policy" {

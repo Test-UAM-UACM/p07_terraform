@@ -11,7 +11,7 @@ on:
       auto_destroy:
         description: "Destruir automáticamente la infraestructura tras la espera"
         required: true
-        default: true
+        default: false
         type: boolean
       test_requests:
         description: "Peticiones por prueba de carga (scripts/test_alb.sh)"
@@ -28,6 +28,10 @@ on:
         required: false
         default: false
         type: boolean
+
+concurrency:
+  group: cd-deploy-production
+  cancel-in-progress: false
 
 permissions:
   id-token: write
@@ -79,7 +83,7 @@ jobs:
       - name: Terraform Apply (Desplegar Infraestructura)
         id: tf_apply
         working-directory: ${{ env.TF_DIR }}
-        run: terraform apply --auto-approve -input=false
+        run: terraform apply --auto-approve -input=false -var="asg_health_check_type=EC2"
 
       - name: Exportar Outputs de Terraform
         id: tf_outputs
@@ -159,7 +163,7 @@ jobs:
             
             echo "Intento $ATTEMPT/$MAX_ATTEMPTS — HTTP Code: $STATUS | Targets Saludables: $HEALTHY_TARGETS"
 
-            if [ "$STATUS" = "200" ] && [ "$HEALTHY_TARGETS" -gt 0 ]; then
+            if [ "$STATUS" = "200" ] && [ "$HEALTHY_TARGETS" -ge 2 ]; then
               HEALTHY=true
               echo "✅ ALB saludable y respondiendo con éxito (HTTP 200)."
               break
@@ -173,7 +177,13 @@ jobs:
             echo "❌ Error: El ALB no respondió HTTP 200 o no tiene targets saludables tras el tiempo límite."
             exit 1
           fi
-
+      - name: Activar Health Check ELB en el ASG
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform apply \
+            --auto-approve \
+            -input=false \
+            -var="asg_health_check_type=ELB"
       # ── 5. Ejecución del Script de Testeo del ALB ─────────────────────────────
       - name: Ejecutar Script de Testeo del ALB (test_alb.sh)
         id: test_alb
@@ -190,7 +200,6 @@ jobs:
 
           echo "⚖️ Ejecutando pruebas de balanceo y rendimiento con test_alb.sh..."
           ./scripts/test_alb.sh \
-            -u "$ALB_URL" \
             -n "$REQUESTS" \
             -c "$CONCURRENCY" \
             -r "$REGION" \
@@ -215,7 +224,7 @@ jobs:
       # ── 6. Esperar cierto tiempo antes de destruir (Solo si todo fue exitoso) ─
       - name: Esperar antes de destruir la infraestructura
         id: wait_destroy
-        if: success() && steps.tf_apply.outcome == 'success' && (inputs.auto_destroy != false)
+        if: success() && steps.tf_apply.outcome == 'success' && inputs.auto_destroy == true
         run: |
           WAIT_MIN="${{ inputs.wait_minutes || '5' }}"
           if ! [[ "$WAIT_MIN" =~ ^[0-9]+$ ]]; then
@@ -240,9 +249,10 @@ jobs:
         id: tf_destroy
         if: |
           always() &&
+          !cancelled() &&
           steps.tf_apply.outcome != '' &&
           steps.tf_apply.outcome != 'skipped' &&
-          (inputs.auto_destroy != false || failure())
+          inputs.auto_destroy == true
         working-directory: ${{ env.TF_DIR }}
         run: |
           echo "================================================================="

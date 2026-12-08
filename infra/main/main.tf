@@ -5,23 +5,25 @@
 
 terraform {
   required_version = ">= 1.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
+
     random = {
       source  = "hashicorp/random"
       version = "~> 3.0"
     }
   }
 
-  #Configuración para Backend remoto (S3 + lockfile) para trabajo colaborativo
   backend "s3" {
-    bucket       = "infraestructura-calculadora-terraform-state"
-    key          = "prod/terraform.tfstate"
-    region       = "us-east-1"
-    use_lockfile = true
+    bucket         = "infraestructura-calculadora-terraform-state-047719658244"
+    key            = "main/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "calculadora-tf-terraform-locks"
+    encrypt        = true
   }
 }
 
@@ -30,19 +32,18 @@ provider "aws" {
 }
 
 locals {
-  public_subnet_names   = ["gh-subnet-a", "gh-subnet-b"]
-  route_table_name      = "gh-route-table"
-  elb_security_group    = "gh-security-group-elb"
-  ec2_security_group    = "gh-security-group-ec2"
-  gateway_name          = "gh-gateway"
-  target_group_name     = "gh-tg"
-  load_balancer_name    = "gh-elb"
-  asg_name              = "gh-asg"
-  launch_template_name  = "gh-template"
-  codedeploy_app_name   = "mi-app"
+  public_subnet_names   = ["tf-subnet-a", "tf-subnet-b"]
+  route_table_name      = "tf-route-table"
+  elb_security_group    = "tf-security-group-elb"
+  ec2_security_group    = "tf-security-group-ec2"
+  gateway_name          = "tf-gateway"
+  target_group_name     = "tf-tg"
+  load_balancer_name    = "tf-elb"
+  asg_name              = "tf-asg"
+  launch_template_name  = "tf-template"
+  codedeploy_app_name   = "mi-app-tf"
   deployment_group_name = "produccion"
 }
-
 # ==============================================================================
 # Data Sources
 # ==============================================================================
@@ -419,9 +420,8 @@ resource "aws_autoscaling_group" "app_asg" {
 
   # CRUCIAL: 'ELB' permite al ASG reemplazar instancias si fallan el health check del ALB
   # Si se dejara en 'EC2', una instancia cuya app muera se consideraría sana indefinidamente.
-  health_check_type         = "ELB"
+  health_check_type         = var.asg_health_check_type
   health_check_grace_period = var.health_check_grace_period
-
   launch_template {
     id      = aws_launch_template.app.id
     version = "$Latest"

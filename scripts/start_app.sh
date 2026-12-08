@@ -1,45 +1,98 @@
 #!/bin/bash
 set -euo pipefail
 
-# Despliega siempre la imagen más reciente publicada en ECR.
-APP_VERSION="latest"
-export APP_VERSION
+export APP_VERSION="latest"
 
 cd /opt/mi-app
 
-# Obtener la región de AWS dinámicamente si no viene en las variables
+echo "=== Obteniendo región de AWS ==="
+
 if [ -z "${AWS_REGION:-}" ]; then
-  IMDS_TOKEN=$(curl -s -S -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60" 2>/dev/null || echo "")
-  if [ -n "$IMDS_TOKEN" ]; then
-    AWS_REGION=$(curl -s -S -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/dynamic/instance-identity/document 2>/dev/null | grep -oP '"region"\s*:\s*"\K[^"]+' || echo "us-east-1")
-  else
-    AWS_REGION=$(curl -s http://169.254.169.254/latest/dynamic/instance-identity/document 2>/dev/null | grep -oP '"region"\s*:\s*"\K[^"]+' || echo "us-east-1")
-  fi
+
+  IMDS_TOKEN=$(curl -fsS \
+    --connect-timeout 3 \
+    --max-time 5 \
+    -X PUT \
+    "http://169.254.169.254/latest/api/token" \
+    -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+
+  AWS_REGION=$(curl -fsS \
+    --max-time 5 \
+    -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" \
+    http://169.254.169.254/latest/dynamic/instance-identity/document |
+    grep -oP '"region"\s*:\s*"\K[^"]+')
+
 fi
+
 export AWS_REGION
 
-# Obtener el registro de ECR dinámicamente según la cuenta actual
+echo "Región: $AWS_REGION"
+
+# Obtener el registro ECR
+
 if [ -z "${ECR_REGISTRY:-}" ]; then
-  AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query "Account" --output text 2>/dev/null || echo "")
-  if [ -n "$AWS_ACCOUNT_ID" ]; then
-    ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-  fi
+
+  AWS_ACCOUNT_ID=$(aws sts get-caller-identity \
+    --query "Account" \
+    --output text)
+
+  ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
 fi
+
 export ECR_REGISTRY
 
-# Autenticar Docker con ECR usando el rol IAM de la instancia
-if [ -n "${ECR_REGISTRY:-}" ]; then
-  aws ecr get-login-password --region "$AWS_REGION" | \
-    docker login --username AWS --password-stdin \
-    "$ECR_REGISTRY"
-fi
+echo "Registro ECR: $ECR_REGISTRY"
 
-# Descarga las nuevas imágenes (backend + frontend)
+# Autenticación con ECR
+
+echo "=== Autenticando con ECR ==="
+
+aws ecr get-login-password --region "$AWS_REGION" | \
+  docker login \
+    --username AWS \
+    --password-stdin \
+    "$ECR_REGISTRY"
+
+# Descargar imágenes
+
+echo "=== Descargando imágenes ==="
+
 docker compose -f docker-compose.yml pull
 
-# Detiene los contenedores actuales y levanta los nuevos
+# Reiniciar aplicación
+
+echo "=== Iniciando contenedores ==="
+
 docker compose -f docker-compose.yml down --remove-orphans
 docker compose -f docker-compose.yml up -d
 
-# Limpia imágenes antiguas para no llenar el disco
-docker image prune -f
+# Verificar funcionamiento
+
+echo "=== Verificando estado de la aplicación ==="
+
+for i in $(seq 1 30); do
+
+  if curl -fsS --max-time 3 \
+    http://127.0.0.1/api/health > /dev/null; then
+
+    echo "Aplicación funcionando correctamente."
+
+    docker image prune -f
+
+    exit 0
+
+  fi
+
+  echo "Esperando aplicación... intento $i de 30"
+
+  sleep 5
+
+done
+
+echo "ERROR: La aplicación no respondió correctamente."
+
+docker compose -f docker-compose.yml ps
+docker compose -f docker-compose.yml logs --tail=50
+
+exit 1

@@ -1,12 +1,6 @@
 name: CD - Deploy Infra & App to Production
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "infra/main/**"
-      - "scripts/**"
-      - "app/**" # ajusta esta ruta a donde esté tu código de aplicación
   workflow_dispatch: # permite disparo manual con control sobre la destrucción
     inputs:
       wait_minutes:
@@ -17,7 +11,7 @@ on:
       auto_destroy:
         description: "Destruir automáticamente la infraestructura tras la espera"
         required: true
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -74,7 +68,7 @@ jobs:
       - name: Terraform Apply (Aplicar Infraestructura)
         id: tf_apply
         working-directory: ${{ env.TF_DIR }}
-        run: terraform apply --auto-approve -input=false
+        run: terraform apply --auto-approve -input=false -var="asg_health_check_type=EC2"
 
       - name: Exportar Outputs de Terraform
         id: tf_outputs
@@ -154,7 +148,7 @@ jobs:
 
             echo "Intento $ATTEMPT/$MAX_ATTEMPTS — HTTP Code: $STATUS | Targets Saludables: $HEALTHY_TARGETS"
 
-            if [ "$STATUS" = "200" ] && [ "$HEALTHY_TARGETS" -gt 0 ]; then
+            if [ "$STATUS" = "200" ] && [ "$HEALTHY_TARGETS" -ge 2 ]; then
               HEALTHY=true
               echo "✅ ALB saludable y respondiendo con éxito (HTTP 200)."
               break
@@ -169,10 +163,18 @@ jobs:
             exit 1
           fi
 
+      - name: Activar Health Check ELB en el ASG
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform apply \
+            --auto-approve \
+            -input=false \
+            -var="asg_health_check_type=ELB"
+
       # ── 5. Esperar cierto tiempo antes de destruir (Solo si todo fue exitoso) ─
       - name: Esperar antes de destruir la infraestructura
         id: wait_destroy
-        if: success() && steps.tf_apply.outcome == 'success' && (inputs.auto_destroy != false)
+        if: success() && steps.tf_apply.outcome == 'success' && inputs.auto_destroy == true
         run: |
           WAIT_MIN="${{ inputs.wait_minutes || '5' }}"
           if ! [[ "$WAIT_MIN" =~ ^[0-9]+$ ]]; then
@@ -196,10 +198,11 @@ jobs:
       - name: Destruir Infraestructura (Terraform Destroy)
         id: tf_destroy
         if: |
-          always() &&
-          steps.tf_apply.outcome != '' &&
-          steps.tf_apply.outcome != 'skipped' &&
-          (inputs.auto_destroy != false || failure())
+           always() &&
+           !cancelled() &&
+           steps.tf_apply.outcome != '' &&
+           steps.tf_apply.outcome != 'skipped' &&
+           inputs.auto_destroy == true
         working-directory: ${{ env.TF_DIR }}
         run: |
           echo "================================================================="

@@ -11,7 +11,7 @@ variable "aws_region" {
 variable "project_name" {
   description = "Prefijo/nombre común para identificar todos los recursos del proyecto"
   type        = string
-  default     = "calculadora"
+  default     = "calculadora-tf"
 }
 
 variable "environment" {
@@ -21,6 +21,7 @@ variable "environment" {
 }
 
 # --- Red (VPC) ---
+
 variable "vpc_cidr" {
   description = "Bloque CIDR para la VPC principal"
   type        = string
@@ -28,12 +29,13 @@ variable "vpc_cidr" {
 }
 
 variable "public_subnet_cidrs" {
-  description = "Lista de bloques CIDR para las subredes públicas (mínimo 2 en distintas AZs)"
+  description = "Lista de bloques CIDR para las subredes públicas"
   type        = list(string)
   default     = ["10.0.1.0/24", "10.0.2.0/24"]
 }
 
 # --- Cómputo (EC2 / ASG / Launch Template) ---
+
 variable "instance_type" {
   description = "Tipo de instancia EC2 utilizado en el Launch Template"
   type        = string
@@ -59,32 +61,44 @@ variable "asg_max_size" {
 }
 
 variable "health_check_grace_period" {
-  description = "Tiempo de gracia (segundos) tras el lanzamiento de una instancia antes de verificar su salud en el ASG"
+  description = "Tiempo de gracia antes de verificar la salud de las instancias"
   type        = number
   default     = 300
 }
 
 # --- Aplicación y Balanceador de Carga (ALB) ---
+
 variable "app_port" {
-  description = "Puerto en el que la aplicación escucha en las instancias EC2 (Nginx/Frontend)"
+  description = "Puerto en el que la aplicación escucha en las instancias EC2"
   type        = number
   default     = 80
 }
 
 variable "health_check_path" {
-  description = "Ruta de verificación de salud en el Target Group (honesta, evalúa backend/frontend)"
+  description = "Ruta de verificación de salud en el Target Group"
   type        = string
   default     = "/api/health"
 }
 
 variable "deregistration_delay" {
-  description = "Tiempo en segundos que el Target Group espera para drenar conexiones activas al remover una instancia"
+  description = "Tiempo de espera para drenar conexiones activas"
   type        = number
   default     = 30
 }
 
 variable "allowed_ssh_cidrs" {
-  description = "Lista opcional de CIDRs permitidos para acceso SSH directo (SSM Session Manager es el método recomendado)"
+  description = "Lista opcional de CIDRs permitidos para acceso SSH directo"
   type        = list(string)
   default     = []
+}
+
+variable "asg_health_check_type" {
+  description = "Tipo de verificación de salud del Auto Scaling Group"
+  type        = string
+  default     = "ELB"
+
+  validation {
+    condition     = contains(["EC2", "ELB"], var.asg_health_check_type)
+    error_message = "El tipo de Health Check debe ser EC2 o ELB."
+  }
 }
