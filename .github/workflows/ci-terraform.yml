@@ -3,11 +3,15 @@ name: CI - Terraform Plan
 on:
   pull_request:
     branches: [main]
+    paths:
+      - "infra/**"
+      - ".github/workflows/ci-terraform.yml"
+  workflow_dispatch:
 
 permissions:
   id-token: write
   contents: read
-  pull-requests: write # para comentar el plan en el PR
+  pull-requests: write
 
 env:
   TF_DIR: ./infra/main
@@ -18,6 +22,7 @@ jobs:
   terraform-plan:
     name: Validate & Plan
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +34,7 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: true # true aquí para poder capturar stdout fácil
+          terraform_wrapper: true
 
       - name: Terraform Init
         working-directory: ${{ env.TF_DIR }}
@@ -38,7 +43,6 @@ jobs:
       - name: Terraform Format Check
         working-directory: ${{ env.TF_DIR }}
         run: terraform fmt -check -recursive
-        continue-on-error: false
 
       - name: Terraform Validate
         working-directory: ${{ env.TF_DIR }}
@@ -48,7 +52,7 @@ jobs:
         id: plan
         working-directory: ${{ env.TF_DIR }}
         run: terraform plan -input=false -no-color -out=tfplan
-        continue-on-error: true # dejamos que el step "falle suave" para poder comentar en el PR
+        continue-on-error: true
 
       - name: Guardar salida legible del plan
         id: plan_text
@@ -59,12 +63,13 @@ jobs:
 
       - name: Comentar el plan en el Pull Request
         uses: actions/github-script@v7
-        if: always()
+        if: always() && github.event_name == 'pull_request'
         with:
           script: |
             const fs = require('fs');
             const plan = fs.readFileSync('${{ env.TF_DIR }}/plan_output.txt', 'utf8').slice(0, 60000);
             const outcome = '${{ steps.plan.outcome }}';
+
             const body = `#### Terraform Plan: \`${outcome}\`
             <details><summary>Ver plan completo</summary>
 
@@ -72,7 +77,8 @@ jobs:
             ${plan}
             \`\`\`
             </details>`;
-            github.rest.issues.createComment({
+
+            await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,

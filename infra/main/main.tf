@@ -426,7 +426,7 @@ resource "aws_autoscaling_group" "app_asg" {
   health_check_grace_period = var.health_check_grace_period
   launch_template {
     id      = aws_launch_template.app.id
-    version = aws_launch_template.app.latest_version
+    version = "$Latest"
   }
 
   instance_refresh {
@@ -572,33 +572,81 @@ resource "aws_iam_role_policy_attachment" "codedeploy_service" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSCodeDeployRole"
 }
 
+# Permisos adicionales para despliegues Blue/Green
+resource "aws_iam_role_policy" "codedeploy_blue_green" {
+  name = "${var.project_name}-codedeploy-blue-green-policy"
+  role = aws_iam_role.codedeploy_service_role.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "LaunchGreenInstances"
+        Effect = "Allow"
+        Action = [
+          "ec2:RunInstances",
+          "ec2:CreateTags"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid      = "PassEC2Role"
+        Effect   = "Allow"
+        Action   = "iam:PassRole"
+        Resource = aws_iam_role.ec2_app_role.arn
+        Condition = {
+          StringEquals = {
+            "iam:PassedToService" = "ec2.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+}
+
 # Grupo de despliegue apuntando al Auto Scaling Group y coordinado con el Target Group
 resource "aws_codedeploy_deployment_group" "main" {
   app_name               = aws_codedeploy_app.main.name
   deployment_group_name  = local.deployment_group_name
   service_role_arn       = aws_iam_role.codedeploy_service_role.arn
-  deployment_config_name = "CodeDeployDefault.OneAtATime"
+  deployment_config_name = "CodeDeployDefault.AllAtOnce"
 
-  # Despliegue al Auto Scaling Group (en lugar de EC2 fija por tag)
   autoscaling_groups = [aws_autoscaling_group.app_asg.name]
 
-  # Tipo In-Place coordinado con el Target Group para drenar tráfico durante la actualización
+  # Estrategia de despliegue
   deployment_style {
-    deployment_type   = "IN_PLACE"
-    deployment_option = var.codedeploy_traffic_control ? "WITH_TRAFFIC_CONTROL" : "WITHOUT_TRAFFIC_CONTROL"
+    deployment_type   = var.codedeploy_blue_green ? "BLUE_GREEN" : "IN_PLACE"
+    deployment_option = "WITH_TRAFFIC_CONTROL"
   }
 
-  dynamic "load_balancer_info" {
-    for_each = var.codedeploy_traffic_control ? [1] : []
+  # Configuración Blue/Green
+  dynamic "blue_green_deployment_config" {
+    for_each = var.codedeploy_blue_green ? [1] : []
 
     content {
-      target_group_info {
-        name = aws_lb_target_group.app_tg.name
+      green_fleet_provisioning_option {
+        action = "COPY_AUTO_SCALING_GROUP"
+      }
+
+      deployment_ready_option {
+        action_on_timeout = "CONTINUE_DEPLOYMENT"
+      }
+
+      terminate_blue_instances_on_deployment_success {
+        action                           = "TERMINATE"
+        termination_wait_time_in_minutes = 5
       }
     }
   }
 
-  # Rollback automático en caso de fallo durante el despliegue
+  # Integración con el balanceador de carga
+  load_balancer_info {
+    target_group_info {
+      name = aws_lb_target_group.app_tg.name
+    }
+  }
+
+  # Rollback automático
   auto_rollback_configuration {
     enabled = true
 
@@ -608,10 +656,21 @@ resource "aws_codedeploy_deployment_group" "main" {
     ]
   }
 
+  # Integración con CloudWatch
   alarm_configuration {
     enabled = true
     alarms  = [aws_cloudwatch_metric_alarm.alb_5xx.alarm_name]
   }
+
+  # Permitir que CodeDeploy administre los ASG de reemplazo
+  lifecycle {
+    ignore_changes = [autoscaling_groups]
+  }
+
+  depends_on = [
+    aws_iam_role_policy_attachment.codedeploy_service,
+    aws_iam_role_policy.codedeploy_blue_green
+  ]
 }
 
 # Infraestructura validada mediante el pipeline CI/CD.
