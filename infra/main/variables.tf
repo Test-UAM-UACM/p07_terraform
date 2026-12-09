@@ -102,3 +102,10 @@ variable "asg_health_check_type" {
     error_message = "El tipo de Health Check debe ser EC2 o ELB."
   }
 }
+# --- Estrategia de despliegue Blue/Green ---
+
+variable "codedeploy_blue_green" {
+  description = "false = IN_PLACE (primer despliegue); true = Blue/Green"
+  type        = bool
+  default     = false
+}
